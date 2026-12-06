@@ -10,8 +10,8 @@ cp .env.example .env        # set DOWNLOADER_BOT_TOKEN, ideally ADMIN_IDS and AL
 docker compose up --build -d
 ```
 
-Without Docker (needs `ffmpeg` and `deno` on PATH, and `COOKIES_DIR` / `STATS_DB_PATH` pointed
-somewhere writable):
+Without Docker (needs `ffmpeg` and a JS runtime such as `deno`, `bun`, `node`, or `qjs` on PATH,
+and `COOKIES_DIR` / `STATS_DB_PATH` pointed somewhere writable):
 
 ```bash
 uv sync

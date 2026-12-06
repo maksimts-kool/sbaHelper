@@ -14,7 +14,7 @@ from telegram.ext import Application, ApplicationBuilder, Defaults
 from sbahelper import cookies, handlers, jobs, texts
 from sbahelper.alerts import TelegramAlerts
 from sbahelper.config import settings
-from sbahelper.download import log_impersonation_status
+from sbahelper.download import log_impersonation_status, log_js_runtime_status
 from sbahelper.log import setup_logging
 from sbahelper.stats import StatsStore
 
@@ -77,6 +77,7 @@ async def _post_init(app: Application) -> None:
 
     # Everything below may log errors, so it runs after the alerts are installed.
     await asyncio.to_thread(log_impersonation_status)
+    await asyncio.to_thread(log_js_runtime_status)
     app.bot_data[handlers.STATS_KEY] = await asyncio.to_thread(_open_stats)
     jobs.schedule(app)
     await asyncio.to_thread(_prepare_cookies)

@@ -23,6 +23,8 @@ def test_link_is_taken_from_text_without_trailing_punctuation() -> None:
     assert find_link("вот https://www.tiktok.com/@u/video/1, круто") == (
         "https://www.tiktok.com/@u/video/1"
     )
+    assert find_link("<https://youtu.be/abc123>") == "https://youtu.be/abc123"
+    assert find_link("[clip](https://youtu.be/abc123)]") == "https://youtu.be/abc123"
 
 
 def test_first_link_in_the_text_wins() -> None:

@@ -13,7 +13,7 @@ PLATFORM_HOSTS = {
 # Any page on the platform's domain, including subdomains (www, m, vm, vt).
 # Whether it is actually a short vertical video is decided from its metadata.
 _LINK = re.compile(r"https?://(?:[\w-]+\.)*(?:tiktok\.com|youtube\.com|youtu\.be)/\S+", re.I)
-_TRAILING_PUNCTUATION = ".,;:!?)»\"'"
+_TRAILING_PUNCTUATION = ".,;:!?)»\"']>"
 
 # Profiles, channels, playlists and feeds. Ignored silently so that a profile
 # link in chat never starts a download of somebody's whole account.

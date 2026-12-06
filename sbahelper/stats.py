@@ -157,6 +157,7 @@ class StatsStore:
         self._path = path
         path.parent.mkdir(parents=True, exist_ok=True)
         with self._connect() as conn:
+            conn.execute("PRAGMA journal_mode=WAL")
             conn.executescript(_SCHEMA)
             # Databases from before usernames were stored lack the column.
             columns = {row[1] for row in conn.execute("PRAGMA table_info(downloads)")}
@@ -165,7 +166,7 @@ class StatsStore:
 
     @contextmanager
     def _connect(self) -> Iterator[sqlite3.Connection]:
-        with closing(sqlite3.connect(self._path)) as conn, conn:
+        with closing(sqlite3.connect(self._path, timeout=10.0)) as conn, conn:
             yield conn
 
     def record(self, event: DownloadEvent, *, at: datetime | None = None) -> None:

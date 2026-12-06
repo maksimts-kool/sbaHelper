@@ -36,6 +36,8 @@ PLATFORMS = {"tiktok": "TikTok", "youtube": "YouTube", "facebook": "Facebook"}
 MEDALS = ("🥇", "🥈", "🥉")
 BAR_WIDTH = 10
 TITLE_LIMIT = 60
+CAPTION_TITLE_LIMIT = 700
+STATUS_TITLE_LIMIT = 200
 
 COMMANDS = [
     ("start", "Что я умею"),
@@ -109,7 +111,8 @@ def send_failed(reason: str) -> str:
 
 
 def status(info: VideoInfo, line: str) -> str:
-    return f"📹 <b>{safe(info.title)}</b>\n👤 {safe(info.uploader)} · {_length(info)}\n\n{line}"
+    title = safe(truncate(info.title, STATUS_TITLE_LIMIT))
+    return f"📹 <b>{title}</b>\n👤 {safe(info.uploader)} · {_length(info)}\n\n{line}"
 
 
 def progress(percent: int) -> str:
@@ -123,7 +126,8 @@ def caption(info: VideoInfo) -> str:
         details.append(f"{VIEWS} {format_count(info.view_count)}")
     if info.like_count is not None:
         details.append(f"{LIKES} {format_count(info.like_count)}")
-    return f"🎬 <b>{safe(info.title)}</b>\n{' · '.join(details)}"
+    title = safe(truncate(info.title, CAPTION_TITLE_LIMIT))
+    return f"🎬 <b>{title}</b>\n{' · '.join(details)}"
 
 
 def _length(info: VideoInfo) -> str:

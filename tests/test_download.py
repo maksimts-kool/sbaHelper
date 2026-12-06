@@ -50,9 +50,206 @@ def test_selectors_cap_the_short_side_and_the_size() -> None:
         selector = format_selector(platform)
         assert "[width<=?1080]" in selector
         assert "height<=" not in selector  # vertical video: height is the long side
-        assert selector.endswith("/b")
+        assert selector.endswith("/bv*+ba/b/bv*")
     assert "[filesize<50M]" in format_selector("tiktok")
+    assert "[filesize<45M]" in format_selector("youtube")
     assert "[filesize_approx<45M]" in format_selector("youtube")
+
+
+def _select_format(platform: str, formats: list[dict]) -> str:
+    opts = {"format": format_selector(platform), "quiet": True, "ignoreconfig": True}
+    with yt_dlp.YoutubeDL(opts) as ydl:
+        info = {"id": "x", "title": "t", "extractor": platform, "formats": formats}
+        return ydl.process_video_result(info, download=False)["format_id"]
+
+
+def test_youtube_selector_prefers_dash_filesize_over_hls_and_handles_all_layouts() -> None:
+    # Direct HTTPS DASH (filesize) is preferred over HLS m3u8 (filesize_approx).
+    assert (
+        _select_format(
+            "youtube",
+            [
+                {
+                    "format_id": "232",
+                    "ext": "mp4",
+                    "vcodec": "avc1.64001F",
+                    "acodec": "none",
+                    "width": 576,
+                    "height": 1022,
+                    "filesize_approx": 5_000_000,
+                    "url": "https://x/hls",
+                },
+                {
+                    "format_id": "136",
+                    "ext": "mp4",
+                    "vcodec": "avc1.64001F",
+                    "acodec": "none",
+                    "width": 576,
+                    "height": 1022,
+                    "filesize": 1_800_000,
+                    "url": "https://x/dash",
+                },
+                {
+                    "format_id": "140",
+                    "ext": "m4a",
+                    "vcodec": "none",
+                    "acodec": "mp4a.40.2",
+                    "filesize": 500_000,
+                    "url": "https://x/a",
+                },
+            ],
+        )
+        == "136+140"
+    )
+
+    # VP9 + Opus (no H.264, no m4a, filesize only) still selects cleanly.
+    assert (
+        _select_format(
+            "youtube",
+            [
+                {
+                    "format_id": "248",
+                    "ext": "webm",
+                    "vcodec": "vp9",
+                    "acodec": "none",
+                    "width": 1080,
+                    "height": 1920,
+                    "filesize": 5_000_000,
+                    "url": "https://x/v",
+                },
+                {
+                    "format_id": "251",
+                    "ext": "webm",
+                    "vcodec": "none",
+                    "acodec": "opus",
+                    "filesize": 500_000,
+                    "url": "https://x/a",
+                },
+            ],
+        )
+        == "248+251"
+    )
+
+    # HLS with unknown size and mp4 audio (no m4a, no combined `b` format).
+    assert (
+        _select_format(
+            "youtube",
+            [
+                {
+                    "format_id": "270",
+                    "ext": "mp4",
+                    "vcodec": "avc1.640028",
+                    "acodec": "none",
+                    "width": 1080,
+                    "height": 1920,
+                    "url": "https://x/v",
+                },
+                {
+                    "format_id": "234",
+                    "ext": "mp4",
+                    "vcodec": "none",
+                    "acodec": "mp4a.40.2",
+                    "url": "https://x/a",
+                },
+            ],
+        )
+        == "270+234"
+    )
+
+    # >1080p-only and silent video-only fall back instead of failing format selection.
+    assert (
+        _select_format(
+            "youtube",
+            [
+                {
+                    "format_id": "313",
+                    "ext": "webm",
+                    "vcodec": "vp9",
+                    "acodec": "none",
+                    "width": 2160,
+                    "height": 3840,
+                    "url": "https://x/v",
+                },
+                {
+                    "format_id": "251",
+                    "ext": "webm",
+                    "vcodec": "none",
+                    "acodec": "opus",
+                    "url": "https://x/a",
+                },
+            ],
+        )
+        == "313+251"
+    )
+    assert (
+        _select_format(
+            "youtube",
+            [
+                {
+                    "format_id": "136",
+                    "ext": "mp4",
+                    "vcodec": "avc1.64001F",
+                    "acodec": "none",
+                    "width": 720,
+                    "height": 1280,
+                    "url": "https://x/v",
+                },
+            ],
+        )
+        == "136"
+    )
+
+
+def test_tiktok_prefers_single_file_hevc_over_merged_tracks() -> None:
+    assert (
+        _select_format(
+            "tiktok",
+            [
+                {
+                    "format_id": "bytevc1_720p",
+                    "ext": "mp4",
+                    "vcodec": "h265",
+                    "acodec": "aac",
+                    "width": 720,
+                    "height": 1280,
+                    "filesize": 3_800_000,
+                    "url": "https://x/hevc",
+                },
+                {
+                    "format_id": "video_only",
+                    "ext": "mp4",
+                    "vcodec": "h264",
+                    "acodec": "none",
+                    "width": 720,
+                    "height": 1280,
+                    "url": "https://x/v",
+                },
+                {
+                    "format_id": "audio_only",
+                    "ext": "m4a",
+                    "vcodec": "none",
+                    "acodec": "aac",
+                    "url": "https://x/a",
+                },
+            ],
+        )
+        == "bytevc1_720p"
+    )
+
+
+def test_js_runtimes_detects_installed_binaries(monkeypatch, tmp_path: Path) -> None:
+    bins = {"bun": "/usr/local/bin/bun", "qjs": "/usr/bin/qjs"}
+    monkeypatch.setattr(download.shutil, "which", bins.get)
+
+    assert download.js_runtimes() == {
+        "bun": {"path": "/usr/local/bin/bun"},
+        "quickjs": {"path": "/usr/bin/qjs"},
+    }
+    opts = download._options("youtube", tmp_path, None, None)
+    assert opts["js_runtimes"] == {
+        "bun": {"path": "/usr/local/bin/bun"},
+        "quickjs": {"path": "/usr/bin/qjs"},
+    }
 
 
 def test_tiktok_prefers_files_that_already_have_audio() -> None:
@@ -155,6 +352,11 @@ def test_unknown_size_and_length_are_allowed() -> None:
     validate("tiktok", meta(width=None, height=None, duration=None, formats=[]))
 
 
+def test_youtube_storyboards_alone_are_not_misclassified_as_photo() -> None:
+    storyboards = [{"ext": "mhtml", "vcodec": "none", "acodec": "none"}]
+    assert validate("youtube", meta(formats=storyboards)).duration == 30
+
+
 # --------------------------------------------------------------------------- #
 #  Errors                                                                     #
 # --------------------------------------------------------------------------- #
@@ -163,12 +365,21 @@ def test_unknown_size_and_length_are_allowed() -> None:
 def test_ytdlp_prefixes_are_stripped() -> None:
     assert clean_error("ERROR: [TikTok] 7234: Video unavailable") == "Video unavailable"
     assert clean_error("ERROR: [youtube:tab] abc-1: Private video") == "Private video"
+    assert (
+        clean_error("WARNING: [youtube] The provided YouTube account cookies are no longer valid.")
+        == "The provided YouTube account cookies are no longer valid."
+    )
 
 
 @pytest.mark.parametrize(
     ("message", "kind", "alert"),
     [
         ("ERROR: [TikTok] 1: Unexpected response from webpage request", Blocked, True),
+        (
+            "ERROR: [TikTok] 1: Your IP address is blocked from accessing this post",
+            Blocked,
+            True,
+        ),
         (
             "ERROR: [youtube] x: Sign in to confirm you're not a bot. Use --cookies",
             LoginRequired,
@@ -253,6 +464,16 @@ def test_block_is_reported_when_targets_run_out(monkeypatch) -> None:
     fake_ydl_factory(monkeypatch, [blocked(), blocked()])
     with pytest.raises(Blocked):
         download._extract(TIKTOK, {})
+
+
+def test_ip_block_does_not_rotate_impersonation_targets(monkeypatch) -> None:
+    ip_blocked = yt_dlp.utils.DownloadError(
+        "ERROR: [TikTok] 1: Your IP address is blocked from accessing this post"
+    )
+    opened = fake_ydl_factory(monkeypatch, [ip_blocked])
+    with pytest.raises(Blocked):
+        download._extract(TIKTOK, {})
+    assert len(opened) == 1
 
 
 def test_any_target_request_uses_our_preferences() -> None:
@@ -425,9 +646,67 @@ def test_refresh_opens_the_page_without_downloading(monkeypatch) -> None:
     download.refresh(YOUTUBE)
 
     assert Path(seen["opts"]["cookiefile"]).parent == settings.cookies_dir
+    assert seen["opts"]["ignore_no_formats_error"] is True
+    assert "format" not in seen["opts"]
     ydl.close.assert_called_once()
     ydl.process_ie_result.assert_not_called()
     assert cookies.health("youtube").ok
+
+
+def test_silent_cookie_invalidation_warning_records_unhealthy_and_alerts(
+    monkeypatch, caplog
+) -> None:
+    cookies.import_text(settings.cookies_dir, YOUTUBE_COOKIES)
+    warning = "WARNING: [youtube] The provided YouTube account cookies are no longer valid."
+
+    def fake_extract(url, opts):
+        opts["logger"].warning(warning)
+        return FakeYDL(opts, b"video"), meta()
+
+    monkeypatch.setattr(download, "_extract", fake_extract)
+    monkeypatch.setattr(download, "has_audio", lambda path: True)
+
+    with caplog.at_level("ERROR", logger="sbahelper.download"):
+        result = download_video(YOUTUBE)
+    result.cleanup()
+
+    health = cookies.health("youtube")
+    assert health is not None and not health.ok and "no longer valid" in health.reason
+    assert any("Send fresh cookies" in record.getMessage() for record in caplog.records)
+
+
+def test_invalid_cookies_turn_extraction_failure_into_login_required(monkeypatch) -> None:
+    cookies.import_text(settings.cookies_dir, YOUTUBE_COOKIES)
+
+    def fake_extract(url, opts):
+        opts["logger"].warning(
+            "WARNING: [youtube] The provided YouTube account cookies are no longer valid."
+        )
+        raise DownloadError("failed", "Requested format is not available.")
+
+    monkeypatch.setattr(download, "_extract", fake_extract)
+    with pytest.raises(LoginRequired, match="no longer valid"):
+        download_video(YOUTUBE)
+    health = cookies.health("youtube")
+    assert health is not None and not health.ok
+
+
+def test_refresh_raises_login_required_when_cookies_warn_invalid(monkeypatch) -> None:
+    cookies.import_text(settings.cookies_dir, YOUTUBE_COOKIES)
+    ydl = MagicMock()
+
+    def fake_extract(url, opts):
+        opts["logger"].warning(
+            "WARNING: [youtube] The provided YouTube account cookies are no longer valid."
+        )
+        return ydl, meta()
+
+    monkeypatch.setattr(download, "_extract", fake_extract)
+    with pytest.raises(LoginRequired, match="no longer valid"):
+        download.refresh(YOUTUBE)
+    ydl.close.assert_called_once()
+    health = cookies.health("youtube")
+    assert health is not None and not health.ok
 
 
 def test_refresh_without_cookies_does_nothing(monkeypatch) -> None:

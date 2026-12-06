@@ -140,11 +140,16 @@ Format (see `log.py`): `2026-09-23T00:07:06+03:00 [DOWNLOAD] INFO: Downloaded. P
   the private `_impersonate_target_available`, so re-test both after yt-dlp upgrades.
 - **Format selectors:** only vertical videos get through, so the resolution cap is on
   **width** (`[width<=?1080]` means up to 1080×1920). `height<=1080` would cap Shorts at
-  480×854. TikTok prefers single H.264 files that already contain audio (merged TikTok tracks
-  can be silent; a silent TikTok is rejected after the ffprobe check). YouTube prefers the best
-  H.264 that fits `MAX_FILE_SIZE_MB - 5` via `filesize_approx`, then any codec, then 720p.
-- **YouTube** needs a JS runtime: the Docker image ships `deno`, which yt-dlp finds on PATH
-  automatically (`yt-dlp[default]` bundles the EJS solver scripts). Locally, install deno.
+  480×854. TikTok prefers single files that already contain audio (H.264 first, then any codec
+  such as H.265/bytevc1; merged TikTok tracks can be silent, and a silent TikTok is rejected
+  after the ffprobe check). YouTube prefers the best H.264 that fits `MAX_FILE_SIZE_MB - 5`
+  (checking exact HTTPS DASH `filesize` before HLS `filesize_approx`), then any codec that fits,
+  then 720p, and ends with `/bv*+ba/b/bv*` so DASH-only or audio-less formats never fail with
+  `Requested format is not available`.
+- **YouTube** needs a JS runtime: the Docker image ships `deno`, and `js_runtimes()` also enables
+  any installed `deno`/`bun`/`node`/`qjs` on PATH for local runs (`yt-dlp[default]` bundles the
+  EJS solver scripts). `_YtDlpLog` watches yt-dlp warnings for silent YouTube cookie rotation
+  (`cookies are no longer valid`) and records cookie health + alerts admins immediately.
 - Only `download.py` imports yt_dlp. Tests replace `_extract` / `_YoutubeDL` with fakes.
 
 ## Texts

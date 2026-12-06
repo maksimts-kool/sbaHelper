@@ -106,6 +106,14 @@ def test_caption_escapes_and_defuses_user_text() -> None:
     assert f"@{WJ}creator &amp; co" in caption
 
 
+def test_long_titles_are_truncated_for_telegram_limits() -> None:
+    long_title = "Длинное описание " * 200
+    cap = texts.caption(info(title=long_title))
+    stat = texts.status(info(title=long_title), texts.progress(50))
+    assert "…" in cap and len(cap) < 1024
+    assert "…" in stat and len(stat) < 400
+
+
 def test_status_and_progress() -> None:
     text = texts.status(info(title="Кот_1"), texts.progress(50))
     assert text.startswith("📹 <b>Кот_1</b>\n👤 catlover")
