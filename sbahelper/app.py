@@ -29,6 +29,7 @@ from sbahelper.download import (
     MEDIA_POLICY_VERSION,
     cleanup_stale_workdirs,
     log_impersonation_status,
+    log_js_runtime_status,
 )
 from sbahelper.log import setup_logging
 from sbahelper.pacing import Pacer
@@ -144,6 +145,7 @@ async def _post_init(app: Application) -> None:
 
     # Everything below may log errors, so it runs after the alerts are installed.
     await asyncio.to_thread(log_impersonation_status)
+    await asyncio.to_thread(log_js_runtime_status)
     await asyncio.to_thread(_check_tools)
     await asyncio.to_thread(_check_storage)
     # No worker runs yet, so every leftover work directory is abandoned.

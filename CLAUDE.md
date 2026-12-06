@@ -162,9 +162,15 @@ Format (see `log.py`): `2026-09-23T00:07:06+03:00 [DOWNLOAD] INFO: Downloaded. P
   and `health --deps` check both against the installed yt-dlp.
 - `allowed_extractors` = youtube*, tiktok*, vm.tiktok: the generic extractor never runs.
 - Selectors cap the **width** (`[width<=?1080]` = up to 1080×1920). TikTok prefers single
-  H.264 files with audio; YouTube the best H.264 under `limit - 5 MB`.
-- YouTube needs deno (in the image; `DENO_DIR`/`XDG_CACHE_HOME` point into /tmp because
-  the root filesystem is read-only).
+  files with audio (H.264 first, then any codec such as H.265/bytevc1); YouTube prefers the
+  best H.264 under `limit - 5 MB` (exact HTTPS DASH `filesize` before HLS `filesize_approx`),
+  then any codec that fits, then 720p, and ends with `/bv*+ba/b/bv*` so DASH-only or
+  audio-less formats never fail with `Requested format is not available`.
+- YouTube needs a JS runtime: the Docker image ships `deno` (`DENO_DIR`/`XDG_CACHE_HOME`
+  point into /tmp because the root filesystem is read-only), and `js_runtimes()` also enables
+  any installed `deno`/`bun`/`node`/`qjs` on PATH for local runs. `_YtDlpLog` watches yt-dlp
+  warnings for silent YouTube cookie rotation (`cookies are no longer valid`) and records
+  cookie health + alerts admins immediately.
 - Only `download.py` imports yt_dlp (plus the compat tests and `health`).
 
 ## Database

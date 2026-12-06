@@ -61,15 +61,29 @@ ALLOWED_EXTRACTORS = ("youtube(?::.*)?$", "tiktok(?::.*)?$", r"vm\.tiktok$")
 # bot picks targets itself, newest known-good first, and moves down the list
 # when a request is blocked. Update this tuple when TikTok blocks them all.
 IMPERSONATE_TARGETS = (
+    "chrome-151",
+    "chrome-150",
     "chrome-146",
     "chrome-145",
     "chrome-142",
     "chrome-136",
     "chrome-133",
     "chrome-131",
+    "firefox-147",
     "firefox-144",
+    "safari-26.0",
     "safari-18.4",
     "edge-101",
+)
+
+# JavaScript runtimes yt-dlp can use for YouTube's EJS challenge solver.
+# yt-dlp only enables deno by default; passing any installed runtime here lets
+# local runs use node/bun/qjs too while Docker ships deno.
+_JS_RUNTIMES = (
+    ("deno", ("deno",)),
+    ("bun", ("bun",)),
+    ("node", ("node",)),
+    ("quickjs", ("qjs", "quickjs")),
 )
 
 _DNS_ERRORS = (
@@ -96,6 +110,8 @@ _BLOCKED_ERRORS = (
     "unexpected response from webpage request",
     "unable to extract challenge data",
 )
+# Hard IP-level blocks: rotating impersonation targets won't help, alert admins directly.
+_IP_BLOCKED_ERRORS = ("your ip address is blocked",)
 _LOGIN_ERRORS = (
     "sign in to confirm",
     "use --cookies",
@@ -103,6 +119,12 @@ _LOGIN_ERRORS = (
     "log in for access",
     "requires authentication",
     "this video is only available for registered users",
+    "cookies are no longer valid",
+)
+# Warnings yt-dlp logs (without raising) when the site has rotated/invalidated our cookies.
+_INVALID_COOKIE_WARNINGS = (
+    "cookies are no longer valid",
+    "cookies have been rotated",
 )
 _PRIVATE_ERRORS = (
     "private video",
@@ -399,6 +421,26 @@ def log_impersonation_status() -> None:
         )
 
 
+def js_runtimes() -> dict[str, dict[str, str]]:
+    """Installed JavaScript runtimes for yt-dlp's YouTube challenge solver."""
+    found: dict[str, dict[str, str]] = {}
+    for name, binaries in _JS_RUNTIMES:
+        for binary in binaries:
+            if path := shutil.which(binary):
+                found[name] = {"path": path}
+                break
+    return found
+
+
+def log_js_runtime_status() -> None:
+    if runtimes := js_runtimes():
+        log.info("JS runtimes ready. Runtimes=%s", ",".join(runtimes))
+    else:
+        log.warning(
+            "No JS runtime found on PATH (deno/bun/node/qjs): YouTube formats may be missing."
+        )
+
+
 def format_selector(platform: str, max_bytes: int | None = None) -> str:
     """Formats to try, best first.
 
@@ -410,38 +452,59 @@ def format_selector(platform: str, max_bytes: int | None = None) -> str:
     limit = max_bytes or settings.max_file_size_bytes
     short_side = "[width<=?1080]"
     if platform == "tiktok":
-        # Prefer a single H.264 file that already carries audio: TikTok's
-        # separate video tracks are sometimes silent after merging.
+        # Prefer a single file that already carries audio (H.264 first, then any
+        # codec such as H.265/bytevc1): TikTok's separate video tracks are
+        # sometimes silent after merging.
         return (
             f"b[ext=mp4]{short_side}[vcodec=h264][acodec!=none][filesize<{limit}]/"
             f"b[ext=mp4]{short_side}[vcodec=h264][acodec!=none][filesize_approx<{limit}]/"
             f"b[ext=mp4]{short_side}[vcodec=h264][acodec!=none]/"
             f"b{short_side}[vcodec=h264][acodec!=none]/"
-            f"bv[ext=mp4]{short_side}+ba[ext=m4a]/"
-            f"bv{short_side}+ba/"
-            f"b{short_side}/b"
+            f"b[ext=mp4]{short_side}[acodec!=none][filesize<{limit}]/"
+            f"b[ext=mp4]{short_side}[acodec!=none][filesize_approx<{limit}]/"
+            f"b[ext=mp4]{short_side}[acodec!=none]/"
+            f"b{short_side}[acodec!=none]/"
+            f"bv*[ext=mp4]{short_side}+ba[ext=m4a]/"
+            f"bv*{short_side}+ba/"
+            f"b{short_side}/bv*+ba/b/bv*"
         )
 
-    # YouTube: the best H.264 that fits the limit (plays everywhere), then any
-    # codec that fits, then 720p when sizes are unknown. Keep ~5 MB for audio.
+    # YouTube: prefer H.264 that fits the limit (plays everywhere), checking
+    # exact HTTPS DASH filesize before HLS filesize_approx, then any codec
+    # that fits, then 720p when sizes are unknown, then any stream pair or
+    # single format. Keep ~5 MB headroom for audio.
     video = max(1_000_000, limit - 5_000_000)
     return (
+        f"bv*{short_side}[vcodec^=avc][filesize<{video}]+ba[ext=m4a]/"
+        f"bv*{short_side}[vcodec^=avc][filesize<{video}]+ba/"
         f"bv*{short_side}[vcodec^=avc][filesize_approx<{video}]+ba[ext=m4a]/"
+        f"bv*{short_side}[vcodec^=avc][filesize_approx<{video}]+ba/"
+        f"bv*{short_side}[filesize<{video}]+ba/"
         f"bv*{short_side}[filesize_approx<{video}]+ba/"
         "bv*[width<=?720][vcodec^=avc]+ba[ext=m4a]/"
-        f"b{short_side}/b"
+        "bv*[width<=?720]+ba/"
+        f"bv*{short_side}+ba/"
+        f"b{short_side}/bv*+ba/b/bv*"
     )
 
 
 class _YtDlpLog:
-    """yt-dlp prints errors to stderr even when quiet; we report them ourselves."""
+    """Route yt-dlp's own output to DEBUG while spotting silent cookie rejections."""
 
     _log = logging.getLogger("yt_dlp")
+
+    def __init__(self) -> None:
+        self.cookies_invalid: str | None = None
 
     def debug(self, message: str) -> None:
         self._log.debug(message)
 
-    info = warning = error = debug
+    def warning(self, message: str) -> None:
+        self._log.debug(message)
+        if self.cookies_invalid is None and _has(message, _INVALID_COOKIE_WARNINGS):
+            self.cookies_invalid = clean_error(message)
+
+    info = error = debug
 
 
 def _options(
@@ -473,6 +536,8 @@ def _options(
     }
     if cookie_file:
         opts["cookiefile"] = cookie_file
+    if runtimes := js_runtimes():
+        opts["js_runtimes"] = runtimes
 
     def hook(update: dict) -> None:
         if cancel is not None:
@@ -586,7 +651,13 @@ def validate(platform: str, meta: dict, *, url: str = "") -> VideoInfo:
     if meta.get("is_live") or meta.get("live_status") in _LIVE_STATUSES:
         raise Rejected("live stream", code="live")
     formats = meta.get("formats") or []
-    if formats and all(fmt.get("vcodec") in (None, "none") for fmt in formats):
+    # TikTok photo posts expose only an audio track (vcodec="none"); YouTube
+    # storyboard-only responses (ext="mhtml") mean video formats are missing, not a photo post.
+    if (
+        formats
+        and all(fmt.get("vcodec") in (None, "none") for fmt in formats)
+        and any(fmt.get("ext") != "mhtml" for fmt in formats)
+    ):
         raise Rejected("photo post", code="photo")
 
     info = video_info(platform, meta)
@@ -619,15 +690,15 @@ def _has(message: str, tokens: tuple[str, ...]) -> bool:
 
 def clean_error(message: str) -> str:
     """`ERROR: [TikTok] 7234: Video unavailable` → `Video unavailable` (redacted, short)."""
-    message = re.sub(r"^ERROR:\s*", "", message.strip())
-    message = re.sub(r"^\[[\w:.]+\]\s*[\w-]*:\s*", "", message)
+    message = re.sub(r"^(?:ERROR|WARNING):\s*", "", message.strip())
+    message = re.sub(r"^\[[\w:.]+\]\s*(?:[\w-]*:\s*)?", "", message)
     return redact(message)[:200]
 
 
 def user_error(message: str, url: str) -> DownloadError:
     """Map a yt-dlp error to one of our categories."""
     reason = clean_error(message)
-    if _has(message, _BLOCKED_ERRORS):
+    if _has(message, _BLOCKED_ERRORS) or _has(message, _IP_BLOCKED_ERRORS):
         return Blocked(reason)
     if _has(message, _TOOL_ERRORS):
         return ToolMissing(reason)
@@ -695,17 +766,38 @@ def _extract_recorded(
     platform: str,
     session: cookies.CookieSession | None,
     cancel: Cancel | None = None,
+    *,
+    strict_cookies: bool = False,
 ) -> tuple[yt_dlp.YoutubeDL, dict]:
     """`_extract`, remembering whether the site accepted our cookies."""
     generation = session.generation if session else None
+    logger = opts.get("logger")
     try:
         ydl, meta = _extract(url, opts, cancel)
     except LoginRequired as error:
         if session:
             cookies.record(platform, False, error.reason, generation=generation)
         raise
+    except DownloadError as error:
+        if session and isinstance(logger, _YtDlpLog) and logger.cookies_invalid:
+            cookies.record(platform, False, logger.cookies_invalid, generation=generation)
+            raise LoginRequired(logger.cookies_invalid) from error
+        raise
+
     if session:
-        cookies.record(platform, True, generation=generation)
+        if isinstance(logger, _YtDlpLog) and logger.cookies_invalid:
+            cookies.record(platform, False, logger.cookies_invalid, generation=generation)
+            if strict_cookies:
+                ydl.close()
+                raise LoginRequired(logger.cookies_invalid)
+            log.error(
+                "Cookies rejected: the site invalidated the session. Platform=%s Error=%s. "
+                "Send fresh cookies to the bot in a private chat.",
+                platform,
+                logger.cookies_invalid,
+            )
+        else:
+            cookies.record(platform, True, generation=generation)
     return ydl, meta
 
 
@@ -724,7 +816,9 @@ def refresh(url: str) -> None:
             if session is None:
                 return
             opts = _options(platform, workdir, session.path, None)
-            ydl, _ = _extract_recorded(url, opts, platform, session)
+            opts["ignore_no_formats_error"] = True
+            opts.pop("format", None)
+            ydl, _ = _extract_recorded(url, opts, platform, session, strict_cookies=True)
             ydl.close()
     finally:
         remove_workdir(workdir)

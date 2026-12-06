@@ -37,7 +37,7 @@ _LINK = re.compile(
     r"(?<![\w.@/:-])(?:https?://)?(?:[\w-]+\.)*(?:tiktok\.com|youtube\.com|youtu\.be)(?::\d+)?/[^\s<>\"']+",
     re.I,
 )
-_TRAILING_PUNCTUATION = ".,;:!?)»\"'"
+_TRAILING_PUNCTUATION = ".,;:!?)»\"']>"
 
 # Profiles, channels, playlists and feeds. Ignored silently so that a profile
 # link in chat never starts a download of somebody's whole account.

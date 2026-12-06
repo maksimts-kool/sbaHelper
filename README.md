@@ -49,8 +49,8 @@ mkdir -p data/cookies       # on Linux also: sudo chown -R 10001:10001 data
 docker compose up --build -d
 ```
 
-Without Docker (needs `ffmpeg`, `ffprobe` and `deno` on PATH, and `COOKIES_DIR` /
-`STATS_DB_PATH` pointed somewhere writable):
+Without Docker (needs `ffmpeg`, `ffprobe` and a JS runtime such as `deno`, `bun`, `node`, or `qjs`
+on PATH, and `COOKIES_DIR` / `STATS_DB_PATH` pointed somewhere writable):
 
 ```bash
 uv sync
