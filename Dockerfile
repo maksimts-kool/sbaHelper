@@ -1,5 +1,5 @@
 # Build the virtualenv with uv; only the venv reaches the final image.
-FROM python:3.14-slim AS build
+FROM python:3.15-slim AS build
 COPY --from=ghcr.io/astral-sh/uv:0.13 /uv /usr/local/bin/uv
 ENV UV_COMPILE_BYTECODE=1 \
     UV_LINK_MODE=copy \
@@ -10,7 +10,7 @@ RUN --mount=type=cache,target=/root/.cache/uv \
     --mount=type=bind,source=pyproject.toml,target=pyproject.toml \
     uv sync --locked --no-dev --no-install-project
 
-FROM python:3.14-slim
+FROM python:3.15-slim
 
 # ffmpeg/ffprobe for merging and media checks, tzdata for TZ, CA certificates for TLS.
 RUN apt-get update \
