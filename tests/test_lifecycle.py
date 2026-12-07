@@ -84,8 +84,6 @@ def test_bot_starts_beats_and_stops_cleanly_on_sigterm(bot_api, tmp_path: Path) 
         "COOKIES_DIR": str(tmp_path / "data" / "cookies"),
         "TEMP_DIR": str(work),
         "HEARTBEAT_PATH": str(heartbeat),
-        "CHECK_TIKTOK_URL": "",
-        "CHECK_YOUTUBE_URL": "",
         "NO_COLOR": "1",
     }
     process = subprocess.Popen(

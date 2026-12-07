@@ -12,7 +12,7 @@ from sbahelper import download, health, jobs
 from sbahelper.config import settings
 from sbahelper.cookies import CookieStatus
 from sbahelper.db import Database
-from sbahelper.download import LoginRequired
+from sbahelper.download import LoginRequired, Unavailable
 from sbahelper.prefs import Preferences
 from sbahelper.runtime import RUNTIME_KEY, Runtime
 from sbahelper.service import DownloadService
@@ -214,11 +214,13 @@ def test_reminder_is_a_single_error(monkeypatch, caplog) -> None:
     assert "Send fresh cookies" in caplog.records[0].getMessage()
 
 
-def test_cookie_refresh_visits_each_check_url_with_cookies(monkeypatch, caplog) -> None:
+def test_cookie_refresh_visits_random_video_for_platforms_with_cookies(monkeypatch, caplog) -> None:
     monkeypatch.setattr(
-        settings,
-        "check_urls",
-        {"tiktok": "https://vm.tiktok.com/x/", "youtube": "https://youtu.be/x"},
+        jobs,
+        "iter_check_urls",
+        lambda platform, db=None: iter(
+            ["https://vm.tiktok.com/x/"] if platform == "tiktok" else ["https://youtu.be/x"]
+        ),
     )
     jobs.cookies.import_text(
         settings.cookies_dir, ".youtube.com\tTRUE\t/\tTRUE\t0\tSID\tsid\n"
@@ -233,8 +235,32 @@ def test_cookie_refresh_visits_each_check_url_with_cookies(monkeypatch, caplog) 
     assert [r.getMessage() for r in caplog.records] == ["Cookies refreshed. Platform=youtube"]
 
 
+def test_cookie_refresh_retries_next_video_when_one_is_unavailable(monkeypatch, caplog) -> None:
+    monkeypatch.setattr(
+        jobs,
+        "iter_check_urls",
+        lambda platform, db=None: iter(["https://youtu.be/gone", "https://youtu.be/ok"]),
+    )
+    jobs.cookies.import_text(settings.cookies_dir, ".youtube.com\tTRUE\t/\tTRUE\t0\tSID\tsid\n")
+    visited = []
+
+    def refresh_fn(url: str) -> None:
+        visited.append(url)
+        if url.endswith("/gone"):
+            raise Unavailable("Video unavailable")
+
+    monkeypatch.setattr(jobs, "refresh", refresh_fn)
+    with caplog.at_level(logging.INFO, logger="sbahelper.jobs"):
+        jobs.refresh_cookies_now()
+
+    assert visited == ["https://youtu.be/gone", "https://youtu.be/ok"]
+    assert [r.getMessage() for r in caplog.records] == ["Cookies refreshed. Platform=youtube"]
+
+
 def test_rejected_cookies_during_refresh_alert_admins(monkeypatch, caplog) -> None:
-    monkeypatch.setattr(settings, "check_urls", {"youtube": "https://youtu.be/x"})
+    monkeypatch.setattr(
+        jobs, "iter_check_urls", lambda platform, db=None: iter(["https://youtu.be/x"])
+    )
     jobs.cookies.import_text(settings.cookies_dir, ".youtube.com\tTRUE\t/\tTRUE\t0\tSID\tsid\n")
 
     def rejected(url):
@@ -272,15 +298,13 @@ def test_weekly_summary_fires_on_the_configured_day_and_time(store) -> None:
 
 
 def test_jobs_depend_on_configuration(store, monkeypatch) -> None:
-    always = {"cookie-expiry", "heartbeat", "maintenance"}
+    always = {"cookie-expiry", "heartbeat", "maintenance", "startup-checks", "cookie-refresh"}
     assert set(scheduled(None)) == always
-    monkeypatch.setattr(settings, "check_urls", {"tiktok": "https://vm.tiktok.com/x/"})
-    assert set(scheduled(store)) == always | {"weekly-stats", "startup-checks", "cookie-refresh"}
+    assert set(scheduled(store)) == always | {"weekly-stats"}
     monkeypatch.setattr(settings, "cookies_refresh_hours", 0)
     assert "cookie-refresh" not in scheduled(store)
 
 
-def test_cookie_refresh_runs_every_few_hours(monkeypatch) -> None:
-    monkeypatch.setattr(settings, "check_urls", {"youtube": "https://youtu.be/x"})
+def test_cookie_refresh_runs_every_few_hours() -> None:
     job = scheduled(None)["cookie-refresh"]
     assert job.job.trigger.interval == timedelta(hours=4)

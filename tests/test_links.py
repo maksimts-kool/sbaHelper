@@ -208,3 +208,21 @@ def test_replies_stay_in_the_forum_topic() -> None:
     message.set_bot(Bot())
     asyncio.run(message.reply_text("hi"))
     assert sent["message_thread_id"] == 7
+
+
+@pytest.mark.parametrize(
+    ("key", "expected"),
+    [
+        ("tiktok:7234567890123", "https://www.tiktok.com/@_/video/7234567890123"),
+        ("youtube:abcdefghijk", "https://www.youtube.com/shorts/abcdefghijk"),
+        ("tiktok:notanumber", None),
+        ("youtube:short", None),
+        ("facebook:12345", None),
+        ("url:vm.tiktok.com/abc", None),
+        ("nocolon", None),
+    ],
+)
+def test_url_from_key(key: str, expected: str | None) -> None:
+    from sbahelper.links import url_from_key
+
+    assert url_from_key(key) == expected

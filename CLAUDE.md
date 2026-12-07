@@ -51,7 +51,7 @@ sbahelper/
   download.py   yt-dlp engine: selectors, impersonation, validation, error codes, Cancel
   media.py      ffprobe inspection, MP4 faststart remux (no shell, timeouts)
   cookies.py    Cookie parsing/import, per-run session copies, merge-back, health
-  checks.py     Smoke checks (CHECK_*_URL); last result kept in the DB state table
+  checks.py     Smoke checks (random video from cache or live discovery); last result in DB state
   db.py         SQLite connections, versioned migrations, online backup
   stats.py      StatsStore over db: record/aggregate periods, opt-out, delete, migrate chat
   cache.py      FileCache: Telegram file_id per (bot id, video key), URL aliases
@@ -152,8 +152,8 @@ Format (see `log.py`): `2026-09-23T00:07:06+03:00 [DOWNLOAD] INFO: Downloaded. P
   `_merge_back` merges only that run's changes under `_lock`. Imports bump `_generation`;
   a run on older cookies merges nothing **and its health verdict is dropped**
   (`record(..., generation=)`). Never point yt-dlp at the real file.
-- `jobs.refresh_cookies` visits each `CHECK_*_URL` every `COOKIES_REFRESH_HOURS`; it helps
-  keep sessions alive but guarantees nothing.
+- `jobs.refresh_cookies` visits a random video per platform (from cache or live discovery)
+  every `COOKIES_REFRESH_HOURS`; it helps keep sessions alive but guarantees nothing.
 
 ## yt-dlp specifics (read before touching download.py)
 
@@ -218,7 +218,6 @@ add to `.env.example`, `docker-compose.portainer.yml` (if settable in Portainer)
 | `CACHE_TTL_DAYS` | 30 | 0 = no cache |
 | `DROP_PENDING_UPDATES` | 1 | |
 | `COOKIES_DIR` | /data/cookies | |
-| `CHECK_TIKTOK_URL`, `CHECK_YOUTUBE_URL` | empty | |
 | `COOKIES_REFRESH_HOURS` | 4 | 0 = off |
 | `STATS_ENABLED` | 1 | |
 | `STATS_DB_PATH` | /data/downloader_stats.db | the whole database, not only stats |

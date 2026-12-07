@@ -17,6 +17,7 @@ from __future__ import annotations
 import functools
 import logging
 import os
+import random
 import re
 import shutil
 import tempfile
@@ -32,7 +33,7 @@ from yt_dlp.utils import DownloadCancelled
 
 from sbahelper import cookies, media
 from sbahelper.config import settings
-from sbahelper.links import platform_of, video_key
+from sbahelper.links import platform_of, video_key, video_url
 from sbahelper.redact import redact
 
 log = logging.getLogger(__name__)
@@ -54,6 +55,18 @@ DISK_HEADROOM_FACTOR = 3
 ESTIMATE_TOLERANCE = 1.10
 # Extractors yt-dlp may use; the generic extractor is never allowed.
 ALLOWED_EXTRACTORS = ("youtube(?::.*)?$", "tiktok(?::.*)?$", r"vm\.tiktok$")
+# Public listings used to grab a random test video when the cache has none.
+DISCOVERY_SOURCES: dict[str, tuple[str, ...]] = {
+    "tiktok": (
+        "https://www.tiktok.com/@khaby.lame",
+        "https://www.tiktok.com/@tiktok",
+    ),
+    "youtube": (
+        "https://www.youtube.com/hashtag/shorts/shorts",
+        "https://www.youtube.com/@YouTube/shorts",
+    ),
+}
+DISCOVERY_POOL_SIZE = 15
 
 # TikTok's extractor asks for "any" impersonation target and yt-dlp would pick
 # the newest one curl_cffi offers. TikTok's WAF blocks exactly that one with a
@@ -799,6 +812,90 @@ def _extract_recorded(
         else:
             cookies.record(platform, True, generation=generation)
     return ydl, meta
+
+
+def _discovery_candidates(platform: str, meta: dict) -> list[str]:
+    candidates: list[str] = []
+    seen: set[str] = set()
+    for entry in meta.get("entries") or ():
+        if not isinstance(entry, dict):
+            continue
+        duration = entry.get("duration")
+        numeric = isinstance(duration, int | float) and not isinstance(duration, bool)
+        if platform == "tiktok":
+            # TikTok photo posts come back without a duration in flat listings.
+            if not numeric or duration <= 0 or duration > settings.max_duration_sec:
+                continue
+        elif numeric and duration > settings.max_duration_sec:
+            continue
+        raw_url = entry.get("url") or entry.get("webpage_url")
+        url = raw_url if isinstance(raw_url, str) and platform_of(raw_url) == platform else None
+        if url is None and entry.get("id"):
+            url = video_url(platform, entry["id"])
+        if url and url not in seen:
+            seen.add(url)
+            candidates.append(url)
+    return candidates
+
+
+def discover_videos(platform: str, *, limit: int = 5, cancel: Cancel | None = None) -> list[str]:
+    """Fetch up to `limit` random short-video URLs for `platform` via yt-dlp.
+
+    Uses flat playlist extraction so only the listing page is fetched, not
+    every video in it. Raises `DownloadError` if no source yields a video.
+    """
+    sources = list(DISCOVERY_SOURCES.get(platform, ()))
+    if not sources:
+        raise DownloadError(f"no discovery source for {platform}")
+    random.shuffle(sources)
+
+    opts: dict = {
+        "quiet": True,
+        "no_warnings": True,
+        "noprogress": True,
+        "logger": _YtDlpLog(),
+        "ignoreconfig": True,
+        "extract_flat": True,
+        "playlistend": DISCOVERY_POOL_SIZE,
+        "allowed_extractors": list(ALLOWED_EXTRACTORS),
+        "socket_timeout": 30,
+        "retries": RETRIES,
+        "extractor_retries": RETRIES,
+    }
+    if runtimes := js_runtimes():
+        opts["js_runtimes"] = runtimes
+
+    last_error: DownloadError | None = None
+    for source in sources:
+        try:
+            ydl, meta = _extract(source, opts, cancel)
+            with ydl:
+                candidates = _discovery_candidates(platform, meta)
+        except DownloadError as error:
+            last_error = error
+            log.debug(
+                "Discovery source failed. Platform=%s Source=%s Error=%s",
+                platform,
+                source,
+                error.reason,
+            )
+            continue
+        except yt_dlp.utils.DownloadError as error:
+            last_error = user_error(str(error), source)
+            log.debug(
+                "Discovery source failed. Platform=%s Source=%s Error=%s",
+                platform,
+                source,
+                last_error.reason,
+            )
+            continue
+        if candidates:
+            random.shuffle(candidates)
+            return candidates[:limit]
+
+    if last_error is not None:
+        raise last_error
+    raise DownloadError(f"no {platform} videos found")
 
 
 def refresh(url: str) -> None:

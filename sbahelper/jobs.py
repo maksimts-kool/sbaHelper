@@ -12,9 +12,17 @@ from telegram.error import BadRequest, ChatMigrated, Forbidden, TelegramError
 from telegram.ext import Application, ContextTypes
 
 from sbahelper import cookies, health, texts
-from sbahelper.checks import run_checks
+from sbahelper.checks import PLATFORMS, iter_check_urls, run_checks
 from sbahelper.config import settings
-from sbahelper.download import DownloadError, LoginRequired, cleanup_stale_workdirs, refresh
+from sbahelper.db import Database
+from sbahelper.download import (
+    DownloadError,
+    LoginRequired,
+    PrivateVideo,
+    Unavailable,
+    cleanup_stale_workdirs,
+    refresh,
+)
 from sbahelper.prefs import ChatSettings
 from sbahelper.runtime import Runtime, runtime
 from sbahelper.stats import week_period
@@ -145,31 +153,53 @@ async def check_cookie_expiry(context: ContextTypes.DEFAULT_TYPE) -> None:
         )
 
 
-def refresh_cookies_now() -> None:
-    """Visit each CHECK_*_URL with its platform's cookies so the session stays in use."""
-    for platform, url in settings.check_urls.items():
-        if not url or not cookies.platform_file(settings.cookies_dir, platform).is_file():
-            continue
-        try:
-            refresh(url)
-        except LoginRequired as error:
-            log.error(
-                "Cookies rejected: the site asks to log in. Platform=%s Error=%s. "
-                "Send fresh cookies to the bot in a private chat.",
-                platform,
-                error.reason,
-            )
-        except DownloadError as error:
-            level = logging.ERROR if error.alert else logging.WARNING
-            log.log(level, "Cookies not refreshed. Platform=%s Error=%s", platform, error.reason)
-        except Exception:
-            log.exception("Cookie refresh crashed. Platform=%s", platform)
-        else:
+def _refresh_platform(platform: str, db: Database | None) -> None:
+    last_error: DownloadError | None = None
+    try:
+        for url in iter_check_urls(platform, db):
+            try:
+                refresh(url)
+            except (Unavailable, PrivateVideo) as error:
+                last_error = error
+                log.debug(
+                    "Cookie refresh video unusable, trying another. Platform=%s Error=%s",
+                    platform,
+                    error.reason,
+                )
+                continue
             log.info("Cookies refreshed. Platform=%s", platform)
+            return
+    except LoginRequired as error:
+        log.error(
+            "Cookies rejected: the site asks to log in. Platform=%s Error=%s. "
+            "Send fresh cookies to the bot in a private chat.",
+            platform,
+            error.reason,
+        )
+        return
+    except DownloadError as error:
+        level = logging.ERROR if error.alert else logging.WARNING
+        log.log(level, "Cookies not refreshed. Platform=%s Error=%s", platform, error.reason)
+        return
+    except Exception:
+        log.exception("Cookie refresh crashed. Platform=%s", platform)
+        return
+
+    reason = last_error.reason if last_error is not None else f"no {platform} videos found"
+    log.warning("Cookies not refreshed. Platform=%s Error=%s", platform, reason)
+
+
+def refresh_cookies_now(db: Database | None = None) -> None:
+    """Visit a random video per platform with cookies so the session stays in use."""
+    for platform in PLATFORMS:
+        if not cookies.platform_file(settings.cookies_dir, platform).is_file():
+            continue
+        _refresh_platform(platform, db)
 
 
 async def refresh_cookies(context: ContextTypes.DEFAULT_TYPE) -> None:
-    await asyncio.to_thread(refresh_cookies_now)
+    rt = runtime(context)
+    await asyncio.to_thread(refresh_cookies_now, rt.db if rt else None)
 
 
 async def run_startup_checks(context: ContextTypes.DEFAULT_TYPE) -> None:
@@ -212,9 +242,8 @@ def schedule(app: Application) -> None:
     jobs.run_daily(
         check_cookie_expiry, COOKIE_CHECK_AT.replace(tzinfo=settings.tz), name="cookie-expiry"
     )
-    if any(settings.check_urls.values()):
-        jobs.run_once(run_startup_checks, STARTUP_CHECK_DELAY_SEC, name="startup-checks")
-        if hours := settings.cookies_refresh_hours:
-            interval = timedelta(hours=hours)
-            jobs.run_repeating(refresh_cookies, interval, first=interval, name="cookie-refresh")
-            log.info("Cookie refresh scheduled. Every=%dh", hours)
+    jobs.run_once(run_startup_checks, STARTUP_CHECK_DELAY_SEC, name="startup-checks")
+    if hours := settings.cookies_refresh_hours:
+        interval = timedelta(hours=hours)
+        jobs.run_repeating(refresh_cookies, interval, first=interval, name="cookie-refresh")
+        log.info("Cookie refresh scheduled. Every=%dh", hours)

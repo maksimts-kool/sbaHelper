@@ -28,7 +28,6 @@ def default_settings(
         "max_file_size_bytes": 45_000_000,
         "max_duration_sec": 300,
         "cookies_dir": tmp_path / "cookies",
-        "check_urls": {"tiktok": "", "youtube": ""},
         "cookies_refresh_hours": 4,
         "stats_enabled": True,
         "stats_db_path": tmp_path / "stats.db",

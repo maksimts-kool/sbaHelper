@@ -168,9 +168,7 @@ class Settings:
     max_file_size_bytes: int
     max_duration_sec: int
     cookies_dir: Path
-    # Platform → a known-good video the startup check downloads. Empty URLs are skipped.
-    check_urls: dict[str, str]
-    # Open the CHECK_*_URL pages with the cookies this often; 0 = off.
+    # Open a random video per platform with cookies this often; 0 = off.
     cookies_refresh_hours: int
     stats_enabled: bool
     # The SQLite database: statistics, Telegram file cache and settings.
@@ -218,10 +216,6 @@ class Settings:
             max_file_size_bytes=_max_file_size(env),
             max_duration_sec=env.integer("MAX_SHORT_DURATION_SEC", 300, low=1),
             cookies_dir=Path(env.text("COOKIES_DIR", "/data/cookies")),
-            check_urls={
-                "tiktok": env.text("CHECK_TIKTOK_URL"),
-                "youtube": env.text("CHECK_YOUTUBE_URL"),
-            },
             cookies_refresh_hours=env.integer("COOKIES_REFRESH_HOURS", 4),
             stats_enabled=env.flag("STATS_ENABLED", True),
             stats_db_path=Path(env.text("STATS_DB_PATH", "/data/downloader_stats.db")),

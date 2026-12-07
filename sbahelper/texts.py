@@ -477,7 +477,7 @@ COOKIES_HINT = (
     "потом открыть в браузере, YouTube отзовёт cookies за несколько часов. Лучше запасной аккаунт."
 )
 CHECKS_RUNNING = "🔎 Скачиваю тестовые видео…"
-CHECKS_NONE = "Проверки не настроены: задай CHECK_TIKTOK_URL и/или CHECK_YOUTUBE_URL."
+CHECKS_NONE = "Проверки не выполнялись."
 
 
 def cookies_status(statuses: list[CookieStatus], now: datetime) -> str:

@@ -824,3 +824,70 @@ def test_refresh_raises_login_required_when_cookies_warn_invalid(monkeypatch) ->
 def test_refresh_without_cookies_does_nothing(monkeypatch) -> None:
     monkeypatch.setattr(download, "_extract", MagicMock(side_effect=AssertionError))
     download.refresh(YOUTUBE)
+
+
+# --------------------------------------------------------------------------- #
+#  Random video discovery                                                     #
+# --------------------------------------------------------------------------- #
+
+
+def test_discover_videos_filters_tiktok_photos_and_long_videos(monkeypatch) -> None:
+    entries = [
+        {"id": "1", "url": "https://www.tiktok.com/@u/video/1", "duration": None},  # photo post
+        {"id": "2", "url": "https://www.tiktok.com/@u/video/2", "duration": 0},  # photo post
+        {"id": "3", "url": "https://www.tiktok.com/@u/video/3", "duration": 999},  # too long
+        {"id": "4", "url": "https://www.tiktok.com/@u/video/4", "duration": 25},
+        {"id": "5", "duration": 15},  # id fallback
+    ]
+    seen_opts: dict = {}
+
+    def fake_extract(source, opts, cancel=None):
+        seen_opts.update(opts)
+        return FakeYDL(opts, None), {"entries": iter(entries)}
+
+    monkeypatch.setattr(download, "_extract", fake_extract)
+    urls = download.discover_videos("tiktok", limit=5)
+
+    assert set(urls) == {
+        "https://www.tiktok.com/@u/video/4",
+        "https://www.tiktok.com/@_/video/5",
+    }
+    assert seen_opts["extract_flat"] is True
+    assert "noplaylist" not in seen_opts
+
+
+def test_discover_videos_falls_back_to_second_source(monkeypatch) -> None:
+    calls: list[str] = []
+
+    def fake_extract(source, opts, cancel=None):
+        calls.append(source)
+        if len(calls) == 1:
+            raise DownloadError("temporary listing failure")
+        return FakeYDL(opts, None), {
+            "entries": [{"id": "abcdefghijk", "url": "https://www.youtube.com/shorts/abcdefghijk"}]
+        }
+
+    monkeypatch.setattr(download, "_extract", fake_extract)
+    assert download.discover_videos("youtube", limit=3) == [
+        "https://www.youtube.com/shorts/abcdefghijk"
+    ]
+    assert len(calls) == 2
+
+
+def test_discover_videos_raises_when_all_sources_fail(monkeypatch) -> None:
+    def fail(source, opts, cancel=None):
+        raise Blocked("waf")
+
+    monkeypatch.setattr(download, "_extract", fail)
+    with pytest.raises(Blocked):
+        download.discover_videos("tiktok")
+
+
+def test_discover_videos_raises_when_sources_yield_nothing(monkeypatch) -> None:
+    monkeypatch.setattr(
+        download,
+        "_extract",
+        lambda source, opts, cancel=None: (FakeYDL(opts, None), {"entries": []}),
+    )
+    with pytest.raises(DownloadError, match="no youtube videos found"):
+        download.discover_videos("youtube")

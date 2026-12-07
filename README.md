@@ -36,7 +36,7 @@ Send a link → get the video. Long, horizontal, photo and live posts are polite
 | `/delete_my_data` | anyone | Delete your statistics in every chat and your settings (asks first) |
 | `/status` | bot admins | Uptime, queue, cache counters, free space, database, cookies, last checks, access policy |
 | `/cookies` | bot admins | Cookie status |
-| `/check` | bot admins | Download the `CHECK_*_URL` test videos |
+| `/check` | bot admins | Download a random video per platform to verify extraction and cookies |
 
 Admins also send cookie files to the bot in a private chat. Command menus are only a
 convenience: every handler checks permissions itself.
@@ -125,8 +125,8 @@ reasons.
 
 YouTube cookies only last if nothing else uses that login: open a private/incognito window,
 log in, open `https://www.youtube.com/robots.txt`, export the youtube.com cookies, then close
-the window and never open that session again. With `CHECK_YOUTUBE_URL` set the bot visits
-that video every `COOKIES_REFRESH_HOURS` so the session stays in use; this helps but does
+the window and never open that session again. Every `COOKIES_REFRESH_HOURS` the bot visits
+a random video with each platform's cookies so the session stays in use; this helps but does
 not guarantee YouTube keeps accepting it. A spare Google account is safer than your main one.
 
 ## Statistics and privacy

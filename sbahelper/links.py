@@ -181,6 +181,27 @@ def video_key(platform: str, video_id: object) -> str | None:
     return f"{platform}:{text}"
 
 
+def video_url(platform: str, video_id: object) -> str | None:
+    """Canonical video URL for a platform and its video id, or None if invalid."""
+    key = video_key(platform, video_id)
+    if key is None:
+        return None
+    vid = key.split(":", 1)[1]
+    if platform == "tiktok":
+        return f"https://www.tiktok.com/@_/video/{vid}" if vid.isdigit() else None
+    if platform == "youtube":
+        return f"https://www.youtube.com/shorts/{vid}" if re.fullmatch(_YOUTUBE_ID, vid) else None
+    return None
+
+
+def url_from_key(key: str) -> str | None:
+    """Turn a cache video key (`tiktok:<id>` / `youtube:<id>`) back into a URL."""
+    if ":" not in key:
+        return None
+    platform, video_id = key.split(":", 1)
+    return video_url(platform, video_id)
+
+
 def _candidates_from_text(text: str) -> Iterable[str]:
     for match in _LINK.finditer(text or ""):
         yield match.group(0)
